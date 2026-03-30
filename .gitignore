@@ -1,0 +1,18 @@
+node_modules/
+.next/
+out/
+
+# Logs / temp
+*.log
+*.pid
+.DS_Store
+
+# Local browser profile used for devtools debugging
+.chrome-devtools-profile/
+
+# Local MCP config
+.mcp.json
+
+# Editor
+.vscode/
+.idea/
