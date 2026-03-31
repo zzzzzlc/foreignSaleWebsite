@@ -1,6 +1,8 @@
 node_modules/
 .next/
 out/
+.env
+.env.local
 
 # Logs / temp
 *.log
@@ -12,6 +14,9 @@ out/
 
 # Local MCP config
 .mcp.json
+
+# Local screenshots
+.screens/
 
 # Editor
 .vscode/

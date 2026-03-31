@@ -1,23 +1,34 @@
 import Link from "next/link";
-import { getProductBySlug, products, site } from "../../../content/site";
+import { prisma } from "../../../lib/db";
+import { ProductStatus, SkuStatus } from "@prisma/client";
+import PlaceOrderForm from "../../../components/PlaceOrderForm";
 
-export function generateStaticParams() {
-  return products.map((product) => ({ slug: product.slug }));
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const product = getProductBySlug(slug);
-  if (!product) return { title: `Product | ${site.brand}` };
+  const product = await prisma.product.findFirst({
+    where: { slug, status: ProductStatus.ACTIVE },
+    select: { title: true, description: true },
+  });
   return {
-    title: `${product.name} | ${site.brand}`,
-    description: product.tagline,
+    title: product ? product.title : "Product",
+    description: product?.description,
   };
 }
 
 export default async function ProductDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const product = getProductBySlug(slug);
+  const product = await prisma.product.findFirst({
+    where: { slug, status: ProductStatus.ACTIVE },
+    include: {
+      skus: {
+        where: { status: SkuStatus.ACTIVE },
+        include: { inventoryItem: true },
+      },
+    },
+  });
+
   if (!product) {
     return (
       <main className="shell">
@@ -32,8 +43,18 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     );
   }
 
-  const subject = encodeURIComponent(`Inquiry: ${product.name}`);
-  const mailto = `mailto:${site.email}?subject=${subject}`;
+  const skus = product.skus.map((sku) => {
+    const onHand = sku.inventoryItem?.onHand ?? 0;
+    const reserved = sku.inventoryItem?.reserved ?? 0;
+    return {
+      id: sku.id,
+      skuCode: sku.skuCode,
+      name: sku.name,
+      priceCents: sku.priceCents,
+      currency: sku.currency,
+      inventory: { onHand, reserved, available: onHand - reserved },
+    };
+  });
 
   return (
     <main className="shell">
@@ -42,88 +63,53 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
         <span>/</span>
         <Link href="/products">Products</Link>
         <span>/</span>
-        <span aria-current="page">{product.name}</span>
+        <span aria-current="page">{product.title}</span>
       </nav>
 
       <header className="product-hero">
         <div className="product-hero__copy">
-          <p className="kicker">Export-ready product</p>
-          <h1 className="h1">{product.name}</h1>
-          <p className="lead">{product.tagline}</p>
-          <ul className="bullets">
-            {product.highlights.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
+          <p className="kicker">Product</p>
+          <h1 className="h1">{product.title}</h1>
+          <p className="lead">{product.description}</p>
           <div className="actions">
-            <a className="button button--primary" href={mailto}>
-              Email inquiry
-            </a>
-            <a className="button button--ghost" href="/#contact">
-              Contact via WhatsApp
-            </a>
+            <Link className="button button--ghost" href="/products">
+              Browse more
+            </Link>
           </div>
         </div>
-
         <aside className="product-hero__panel card">
-          <h2 className="h3">Quick specs</h2>
-          <dl className="specs specs--stack">
-            {product.priceFrom ? (
-              <>
-                <dt>From</dt>
-                <dd>{product.priceFrom}</dd>
-              </>
-            ) : null}
-            {product.moq ? (
-              <>
-                <dt>MOQ</dt>
-                <dd>{product.moq}</dd>
-              </>
-            ) : null}
-            {product.leadTime ? (
-              <>
-                <dt>Lead time</dt>
-                <dd>{product.leadTime}</dd>
-              </>
-            ) : null}
-            {product.shipFrom ? (
-              <>
-                <dt>Ship from</dt>
-                <dd>{product.shipFrom}</dd>
-              </>
-            ) : null}
-          </dl>
+          <h2 className="h3">Order now</h2>
           <p className="muted tiny">
-            Need your logo, packaging, or custom variant? Mention it in the inquiry and I will confirm feasibility
-            quickly.
+            Place an order to lock inventory. You have 10 minutes to confirm the order, otherwise inventory is released.
           </p>
+          <PlaceOrderForm skus={skus} />
         </aside>
       </header>
 
-      <section className="grid grid--2">
-        {product.details.map((block) => (
-          <article key={block.title} className="card">
-            <h2 className="h3">{block.title}</h2>
-            <p className="muted">{block.body}</p>
-          </article>
-        ))}
-      </section>
-
-      <section className="cta-band">
-        <div>
-          <h2 className="h2">Next step: send your target market and quantity</h2>
-          <p className="muted">
-            I will reply with unit price, packaging options, shipping estimate, and a simple timeline for sampling and
-            delivery.
-          </p>
-        </div>
-        <div className="cta-band__actions">
-          <a className="button button--primary" href={mailto}>
-            Request quote
-          </a>
-          <Link className="button button--ghost" href="/products">
-            Browse more
-          </Link>
+      <section className="card">
+        <h2 className="h3">Available SKUs</h2>
+        <div className="table">
+          <div className="table__row table__head">
+            <div>SKU</div>
+            <div>Price</div>
+            <div>Available</div>
+          </div>
+          {skus.map((sku) => (
+            <div key={sku.id} className="table__row">
+              <div>
+                <div style={{ fontWeight: 700 }}>{sku.name}</div>
+                <div className="muted tiny">
+                  <code>{sku.skuCode}</code>
+                </div>
+              </div>
+              <div>
+                {(sku.priceCents / 100).toFixed(2)} {sku.currency}
+              </div>
+              <div>
+                {sku.inventory.available} <span className="muted tiny">({sku.inventory.onHand} onHand / {sku.inventory.reserved} reserved)</span>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
     </main>

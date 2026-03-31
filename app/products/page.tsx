@@ -1,76 +1,79 @@
 import Link from "next/link";
-import { products, site } from "../../content/site";
+import { prisma } from "../../lib/db";
+import { ProductStatus, SkuStatus } from "@prisma/client";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: `Products | ${site.brand}`,
-  description: "Browse curated export-ready products from a personal seller.",
+  title: "Products",
+  description: "Browse products and place an order.",
 };
 
-export default function ProductsPage() {
+export default async function ProductsPage() {
+  const products = await prisma.product.findMany({
+    where: { status: ProductStatus.ACTIVE },
+    orderBy: { createdAt: "desc" },
+    include: {
+      skus: {
+        where: { status: SkuStatus.ACTIVE },
+        include: { inventoryItem: true },
+      },
+    },
+  });
+
   return (
     <main className="shell">
       <header className="page-header">
         <div>
           <p className="kicker">Product Catalog</p>
-          <h1 className="h1">Curated items ready for your overseas customers</h1>
+          <h1 className="h1">Ready-to-order items</h1>
         </div>
-        <p className="lead">
-          Small wholesale, samples, and brand-ready packaging. Click a product to see MOQ, lead time, and inquiry
-          options.
-        </p>
+        <p className="lead">Browse products backed by live inventory. Place an order directly from a product page.</p>
       </header>
 
-      <section className="grid grid--3">
-        {products.map((product) => (
-          <article key={product.slug} className="card card--product">
-            <div className="card__top">
-              <h2 className="h3">{product.name}</h2>
-              <p className="muted">{product.tagline}</p>
-            </div>
-            <dl className="specs">
-              {product.priceFrom ? (
-                <>
-                  <dt>From</dt>
-                  <dd>{product.priceFrom}</dd>
-                </>
-              ) : null}
-              {product.moq ? (
-                <>
-                  <dt>MOQ</dt>
-                  <dd>{product.moq}</dd>
-                </>
-              ) : null}
-              {product.leadTime ? (
-                <>
-                  <dt>Lead time</dt>
-                  <dd>{product.leadTime}</dd>
-                </>
-              ) : null}
-            </dl>
-            <Link className="button button--primary" href={`/products/${product.slug}`}>
-              View details
-            </Link>
-          </article>
-        ))}
-      </section>
-
-      <section className="cta-band">
-        <div>
-          <h2 className="h2">Want a custom sourcing request?</h2>
+      {products.length === 0 ? (
+        <section className="card">
+          <h2 className="h3">No products yet</h2>
           <p className="muted">
-            Tell me your target market, price range, and expected order volume. I will reply with options and a clear
-            quote.
+            Sign in as admin to create products and SKUs, then inbound inventory.
           </p>
-        </div>
-        <div className="cta-band__actions">
-          <a className="button button--ghost" href={`mailto:${site.email}?subject=Custom%20Sourcing%20Request`}>
-            Email request
-          </a>
-          <a className="button button--primary" href="/#contact">
-            Contact now
-          </a>
-        </div>
-      </section>
+        </section>
+      ) : (
+        <section className="grid grid--3">
+          {products.map((p) => {
+            const minSku = p.skus.reduce<typeof p.skus[number] | null>((acc, sku) => {
+              if (!acc) return sku;
+              return sku.priceCents < acc.priceCents ? sku : acc;
+            }, null);
+            const inStock = p.skus.some((sku) => (sku.inventoryItem?.onHand ?? 0) - (sku.inventoryItem?.reserved ?? 0) > 0);
+            return (
+              <article key={p.id} className="card card--product">
+                <div className="card__top">
+                  <h2 className="h3">{p.title}</h2>
+                  <p className="muted">{p.description}</p>
+                </div>
+                <dl className="specs">
+                  {minSku ? (
+                    <>
+                      <dt>From</dt>
+                      <dd>
+                        {(minSku.priceCents / 100).toFixed(2)} {minSku.currency}
+                      </dd>
+                    </>
+                  ) : null}
+                  <>
+                    <dt>Stock</dt>
+                    <dd>{inStock ? "In stock" : "Out of stock"}</dd>
+                  </>
+                </dl>
+                <Link className="button button--primary" href={`/products/${p.slug}`}>
+                  View details
+                </Link>
+              </article>
+            );
+          })}
+        </section>
+      )}
     </main>
   );
 }

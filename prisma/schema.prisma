@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  CUSTOMER
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+}
+
+enum SkuStatus {
+  DRAFT
+  ACTIVE
+}
+
+enum OrderStatus {
+  PENDING_CONFIRMATION
+  AWAITING_PAYMENT
+  PAID
+  FULFILLED
+  CANCELED
+  EXPIRED
+}
+
+enum InventoryMovementType {
+  INBOUND
+  RESERVE
+  RELEASE
+  SHIP
+  ADJUST
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+}
+
+model Product {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  title         String
+  description   String
+  status        ProductStatus @default(DRAFT)
+  coverImageUrl String?
+  createdAt     DateTime      @default(now())
+
+  skus Sku[]
+}
+
+model Sku {
+  id            String    @id @default(cuid())
+  productId     String
+  skuCode       String    @unique
+  name          String
+  priceCents    Int
+  currency      String    @default("USD")
+  status        SkuStatus @default(DRAFT)
+  imageUrlsJson String    @default("[]")
+  createdAt     DateTime  @default(now())
+
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem?
+  orderItems    OrderItem[]
+  movements     InventoryMovement[]
+
+  @@index([productId])
+}
+
+model InventoryItem {
+  id        String   @id @default(cuid())
+  skuId     String   @unique
+  onHand    Int      @default(0)
+  reserved  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  sku Sku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([skuId])
+}
+
+model InventoryMovement {
+  id         String                @id @default(cuid())
+  skuId      String
+  type       InventoryMovementType
+  qty        Int
+  refOrderId String?
+  note       String?
+  createdAt  DateTime              @default(now())
+
+  sku   Sku   @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [refOrderId], references: [id], onDelete: SetNull)
+
+  @@index([skuId, createdAt])
+  @@index([refOrderId])
+}
+
+model Order {
+  id               String      @id @default(cuid())
+  orderNo          String      @unique
+  status           OrderStatus @default(PENDING_CONFIRMATION)
+  email            String
+  shippingAddress  String
+  note             String?
+  confirmExpiresAt DateTime
+  confirmedAt      DateTime?
+  createdAt        DateTime    @default(now())
+
+  items     OrderItem[]
+  movements InventoryMovement[]
+
+  @@index([status, confirmExpiresAt])
+  @@index([email, createdAt])
+}
+
+model OrderItem {
+  id                    String @id @default(cuid())
+  orderId               String
+  skuId                 String
+  qty                   Int
+  unitPriceCentsSnapshot Int
+  currencySnapshot      String
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku   Sku   @relation(fields: [skuId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([skuId])
+}
+
